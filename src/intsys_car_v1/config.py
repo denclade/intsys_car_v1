@@ -14,11 +14,13 @@ Fehlt die Datei, gilt STANDARD. Unbekannte Abschnitte, Schlüssel oder falsche
 Typen sind ein Fehler: Ein Tippfehler soll ein Fahrzeug nicht still unkalibriert lassen.
 """
 import copy
+import dataclasses
 import os
 import tomllib
 from pathlib import Path
 
 from ._validation import finite_number
+from .differential import GEOMETRY
 
 DEFAULT_PATH = "/etc/intsys/car.toml"
 
@@ -35,10 +37,13 @@ STANDARD = {
     # noir: Kameramodul ohne IR-Filter (NoIR); dann gilt die Tuning-Datei <sensor>_noir.json,
     # sonst bekommt das Bild einen grün/magenta Farbstich. Der Sensor meldet das nicht selbst.
     "camera": dict(hflip=False, vflip=False, noir=False),
+    # Elektronisches Differenzial von Car.speed: an/aus und Fahrzeuggeometrie (Geometry).
+    "differential": dict(enabled=True, **dataclasses.asdict(GEOMETRY)),
 }
 
 # Kalibrierwerte dürfen Kommazahlen sein; Pins, Kanäle und Schwellen sind ganze Zahlen.
-FLOAT_KEYS = {"min_speed_to_move", "min_angle", "max_angle", "compensate_angle", "temperature_c"}
+FLOAT_KEYS = {"min_speed_to_move", "min_angle", "max_angle", "compensate_angle", "temperature_c",
+              "wheelbase_mm", "track_mm", "max_wheel_angle"}
 
 
 def car_config_path():

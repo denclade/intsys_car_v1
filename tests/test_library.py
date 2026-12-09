@@ -199,9 +199,13 @@ def test_car_config(tmp_path):
     assert CAR_CONFIG_STANDARD["line_sensor"]["channel_left"] == 23
     path.write_text("[camera]\nnoir = true\n")
     assert load_car_config(path)["camera"] == {"hflip": False, "vflip": False, "noir": True}
+    path.write_text("[differential]\nenabled = false\ntrack_mm = 118.5\n")
+    assert load_car_config(path)["differential"] == {
+        "enabled": False, "wheelbase_mm": 95, "track_mm": 118.5, "max_wheel_angle": 40}
     for content in ("[servo_lenkung]\nchannel = 2\n", "[motor_left]\npwm_pin = 13.5\n",
                     "[motor_left]\nis_reversed = 1\n", "[servo_steering]\ncompensate = 1\n",
-                    "[camera]\nnoir = 1\n"):
+                    "[camera]\nnoir = 1\n", "[differential]\nenabled = 1\n",
+                    "[differential]\ntrack_mm = \"120\"\n", "[differential]\nradstand = 95\n"):
         path.write_text(content)
         with pytest.raises(ValueError):
             load_car_config(path)

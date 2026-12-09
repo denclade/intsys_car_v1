@@ -1,5 +1,6 @@
 """Protocol, CarServer and Car without a Raspberry Pi: real ZeroMQ over localhost,
 I2C is a fake bus, GPIO is gpiozero's MockFactory, the camera is a numpy array."""
+import copy
 import socket
 import threading
 import time
@@ -12,7 +13,7 @@ from test_library import FakeBus
 
 from intsys_car_v1 import CAR_CONFIG_STANDARD, Car, CarServer
 from intsys_car_v1.comm_lib import SerializingContext
-from intsys_car_v1.differential import wheel_speeds
+from intsys_car_v1.differential import Geometry, wheel_speeds
 from intsys_car_v1.protocol import check_calibration, parse_reply
 from intsys_car_v1.robot_hat import i2c
 
@@ -232,6 +233,40 @@ def test_car_differential_off_from_the_start():
         assert (plain.left, plain.right) == (40.0, 40.0)
     finally:
         plain.close()
+        factory.close()
+
+
+def test_car_takes_differential_settings_from_the_config():
+    factory = MockFactory()
+    config = copy.deepcopy(CAR_CONFIG_STANDARD)
+    config["differential"].update(enabled=False, track_mm=100, max_wheel_angle=30)
+    geometry = Geometry(wheelbase_mm=95, track_mm=100, max_wheel_angle=30)
+    vehicle = Car(config=config, factory=factory)
+    try:
+        vehicle.steering, vehicle.speed = 30, 40
+        assert (vehicle.left, vehicle.right) == (40.0, 40.0)  # aus laut Konfiguration
+        vehicle.differential = True  # Fahrzeuggeometrie aus der Konfiguration
+        assert (vehicle.left, vehicle.right) == wheel_speeds(40, 30, geometry)
+        assert (vehicle.left, vehicle.right) != wheel_speeds(40, 30)
+    finally:
+        vehicle.close()
+    forced = Car(config=config, factory=factory, differential=True)  # Parameter vor Konfiguration
+    try:
+        assert forced.differential
+    finally:
+        forced.close()
+        factory.close()
+
+
+def test_car_rejects_invalid_geometry_before_claiming_pins():
+    factory = MockFactory()
+    config = copy.deepcopy(CAR_CONFIG_STANDARD)
+    config["differential"]["track_mm"] = 0
+    try:
+        with pytest.raises(ValueError, match="Spurweite"):
+            Car(config=config, factory=factory)
+        Car(config=CAR_CONFIG_STANDARD, factory=factory).close()  # Pins noch frei
+    finally:
         factory.close()
 
 

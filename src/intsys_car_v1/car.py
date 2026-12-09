@@ -31,7 +31,7 @@ import zmq
 from .actors import Motor, Servo
 from .comm_lib import SerializingContext
 from .config import load_car_config
-from .differential import wheel_speeds
+from .differential import Geometry, wheel_speeds
 from .protocol import (
     ACTUATOR_LIMITS,
     HEARTBEAT_IVL_MS,
@@ -151,8 +151,12 @@ class Car(ImageMixin):
     line_center_value = _line_value("centerValue")
     line_right_value = _line_value("rightValue")
 
-    def __init__(self, config=None, factory=None, jpeg_quality=JPEG_QUALITY, differential=True):
+    def __init__(self, config=None, factory=None, jpeg_quality=JPEG_QUALITY, differential=None):
         self.config = config if config is not None else load_car_config()
+        # Vor der Hardware prüfen: Eine ungültige Geometrie soll keine Pins belegen.
+        differential_config = dict(self.config["differential"])
+        enabled = differential_config.pop("enabled")
+        self._geometry = Geometry(**differential_config)
         self.jpeg_quality = jpeg_quality  # Bilder an den Server; kleiner = weniger WLAN-Last
         if factory is None:
             from gpiozero.pins.lgpio import LGPIOFactory
@@ -170,7 +174,8 @@ class Car(ImageMixin):
         self.frame_count = 0   # Anzahl Durchläufe von next_frame()
         self.sensor_errors = {}
         self._values = dict.fromkeys(ACTUATOR_LIMITS, 0.0)
-        self._differential = bool(differential)
+        # None: wie in car.toml [differential] enabled
+        self._differential = bool(enabled if differential is None else differential)
         self._wheels_follow_speed = False  # True: zuletzt speed gesetzt, nicht left/right
         self._calibration_session = uuid.uuid4().hex
         self._calibration_error = None
@@ -203,7 +208,7 @@ class Car(ImageMixin):
 
     @property
     def differential(self):
-        """Elektronisches Differenzial für speed (Standard: an).
+        """Elektronisches Differenzial für speed (Standard: car.toml [differential] enabled).
 
         An: Bei Lenkeinschlag dreht das kurveninnere Hinterrad langsamer, das äußere
         schneller (siehe intsys_car_v1.differential). left/right selbst gesetzt gelten
@@ -235,7 +240,7 @@ class Car(ImageMixin):
         """Beide Motoren nach speed, mit Differenzial abhängig von steering."""
         speed = self._values["speed"]
         if self._differential:
-            left, right = wheel_speeds(speed, self._values["steering"])
+            left, right = wheel_speeds(speed, self._values["steering"], self._geometry)
         else:
             left = right = speed
         self._values["left"], self._values["right"] = left, right

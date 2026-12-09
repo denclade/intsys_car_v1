@@ -33,7 +33,8 @@ class Geometry:
             raise ValueError("max_wheel_angle muss zwischen 0 und 90 Grad liegen")
 
 
-# Für alle Fahrzeuge (PiCar-X), gemessen 2026-12. max_wheel_angle ist geschätzt; genauer
+# Standard für alle Fahrzeuge (PiCar-X), gemessen 2026-12; pro Fahrzeug in car.toml
+# [differential] überschreibbar (config.STANDARD). max_wheel_angle ist geschätzt; genauer
 # aus dem gefahrenen Wendekreis bei voller Lenkung (Durchmesser D der Spur des äußeren
 # Hinterrads): δ = atan(L / (D/2 − b/2)).
 GEOMETRY = Geometry(wheelbase_mm=95, track_mm=120, max_wheel_angle=40)

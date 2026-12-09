@@ -63,12 +63,23 @@ dreht langsamer, das äußere schneller, damit die Hinterachse das Fahrzeug nich
 schiebt. `speed` gilt für die Mitte der Hinterachse. Müsste das äußere Rad schneller als 100
 drehen, werden beide gleich stark verlangsamt, der Radius bleibt. Ein neuer `steering`-Wert
 gilt sofort. Selbst gesetzte `left`/`right` (auch vom Server) gelten unverändert.
-Abschalten mit `Car(differential=False)` oder `car.differential = False`.
+Abschalten mit `Car(differential=False)` oder `car.differential = False`; ohne Parameter gilt
+`car.toml`.
 
-Die Geometrie gilt für alle Fahrzeuge und steht in `intsys_car_v1.differential.GEOMETRY`:
-Radstand 95 mm, Spurweite hinten 120 mm, wirksamer Radeinschlag 40° bei `steering` ±30
-(linear dazwischen). Den Radeinschlag genauer bestimmen: mit voller Lenkung langsam im Kreis
-fahren, den Durchmesser D der Spur des äußeren Hinterrads messen, dann
+Einstellungen in `car.toml` (Standard: `intsys_car_v1.differential.GEOMETRY`), pro Fahrzeug
+überschreibbar:
+
+```toml
+[differential]
+enabled = true          # Standard für Car(); Car(differential=…) hat Vorrang
+wheelbase_mm = 95       # Radstand
+track_mm = 120          # Spurweite hinten, Mitte Reifen zu Mitte Reifen
+max_wheel_angle = 40    # wirksamer Radeinschlag in Grad bei steering ±30 (linear dazwischen)
+```
+
+Ungültige Geometrie (Maße ≤ 0, Winkel außerhalb 0 … < 90) lässt `Car()` mit `ValueError`
+abbrechen, bevor Pins belegt werden. Den Radeinschlag genauer bestimmen: mit voller Lenkung
+langsam im Kreis fahren, den Durchmesser D der Spur des äußeren Hinterrads messen, dann
 δ = atan(L / (D/2 − b/2)). Es gibt keine Drehgeber; das Differenzial gibt die Werte nur vor.
 
 **Schüler-Server** (`pip install "intsys_car_v1[server]"` für pygame):
