@@ -31,6 +31,7 @@ import zmq
 from .actors import Motor, Servo
 from .comm_lib import SerializingContext
 from .config import load_car_config
+from .differential import wheel_speeds
 from .protocol import (
     ACTUATOR_LIMITS,
     HEARTBEAT_IVL_MS,
@@ -136,7 +137,7 @@ def _timing(image_time, ultrasonic_time):
 class Car(ImageMixin):
     """PiCar-X mit Robot HAT nach dem intsys-car-v1-Standard."""
 
-    speed = _actuator("speed", "Geschwindigkeit beider Motoren, −100 … 100")
+    speed = _actuator("speed", "Geschwindigkeit beider Motoren, −100 … 100 (mit Differenzial)")
     left = _actuator("left", "Motor links, −100 … 100")
     right = _actuator("right", "Motor rechts, −100 … 100")
     steering = _actuator("steering", "Lenkung in Grad, −30 … 30, positiv = rechts")
@@ -150,7 +151,7 @@ class Car(ImageMixin):
     line_center_value = _line_value("centerValue")
     line_right_value = _line_value("rightValue")
 
-    def __init__(self, config=None, factory=None, jpeg_quality=JPEG_QUALITY):
+    def __init__(self, config=None, factory=None, jpeg_quality=JPEG_QUALITY, differential=True):
         self.config = config if config is not None else load_car_config()
         self.jpeg_quality = jpeg_quality  # Bilder an den Server; kleiner = weniger WLAN-Last
         if factory is None:
@@ -169,6 +170,8 @@ class Car(ImageMixin):
         self.frame_count = 0   # Anzahl Durchläufe von next_frame()
         self.sensor_errors = {}
         self._values = dict.fromkeys(ACTUATOR_LIMITS, 0.0)
+        self._differential = bool(differential)
+        self._wheels_follow_speed = False  # True: zuletzt speed gesetzt, nicht left/right
         self._calibration_session = uuid.uuid4().hex
         self._calibration_error = None
         self._distance_sample = None  # (Abstand oder None, Fehler oder None, Zeitpunkt)
@@ -198,19 +201,46 @@ class Car(ImageMixin):
         for key in ACTUATOR_LIMITS:
             self._set(key, 0)
 
+    @property
+    def differential(self):
+        """Elektronisches Differenzial für speed (Standard: an).
+
+        An: Bei Lenkeinschlag dreht das kurveninnere Hinterrad langsamer, das äußere
+        schneller (siehe intsys_car_v1.differential). left/right selbst gesetzt gelten
+        immer unverändert.
+        """
+        return self._differential
+
+    @differential.setter
+    def differential(self, enabled):
+        self._differential = bool(enabled)
+        if self._wheels_follow_speed:
+            self._drive()
+
     def _set(self, key, value):
         value = actuator_value(key, value)
         self._values[key] = value
         if key == "speed":
-            self._values["left"] = self._values["right"] = value
-            self.motor_left.setSpeed(value)
-            self.motor_right.setSpeed(value)
-        elif key == "left":
-            self.motor_left.setSpeed(value)
-        elif key == "right":
-            self.motor_right.setSpeed(value)
+            self._wheels_follow_speed = True
+            self._drive()
+        elif key in ("left", "right"):
+            self._wheels_follow_speed = False
+            getattr(self, f"motor_{key}").setSpeed(value)
         else:
             getattr(self, _SERVOS[key]).setAngle(value)
+            if key == "steering" and self._wheels_follow_speed:
+                self._drive()
+
+    def _drive(self):
+        """Beide Motoren nach speed, mit Differenzial abhängig von steering."""
+        speed = self._values["speed"]
+        if self._differential:
+            left, right = wheel_speeds(speed, self._values["steering"])
+        else:
+            left = right = speed
+        self._values["left"], self._values["right"] = left, right
+        self.motor_left.setSpeed(left)
+        self.motor_right.setSpeed(right)
 
     # --- Sensoren -----------------------------------------------------------
 
@@ -376,9 +406,14 @@ class Car(ImageMixin):
         except ValueError as error:
             print(f"{error}, Fahrzeug hält an")
             values = parse_reply({})
-        for key in ("left", "right", "steering", "pan", "tilt"):
+        for key in ("steering", "pan", "tilt"):
             self._set(key, values[key])
-        self._values["speed"] = values["speed"]
+        if values["left"] is None and values["right"] is None:
+            self._set("speed", values["speed"])
+        else:  # Server steuert die Räder selbst: kein Differenzial
+            for key in ("left", "right"):
+                self._set(key, values["speed"] if values[key] is None else values[key])
+            self._values["speed"] = values["speed"]
 
     # --- Live-Kalibrierung --------------------------------------------------
 

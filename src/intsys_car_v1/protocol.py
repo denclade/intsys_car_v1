@@ -81,7 +81,8 @@ def parse_reply(reply):
     Vorrang: Werte auf oberster Ebene, dann drive {speed, angle}, dann direkte Werte
     im controller, dann Controller-Daten (rt/lt, Sticks). Fehlt "controller", gilt die
     Antwort selbst als Controller-Daten. Eine leere Antwort ergibt überall 0 (anhalten).
-    Ungültige Werte lösen ValueError aus.
+    left und right sind None, wenn die Antwort sie nicht nennt: Dann gilt speed, auf dem
+    Fahrzeug mit Differenzial. Ungültige Werte lösen ValueError aus.
     """
     if not isinstance(reply, dict):
         raise ValueError("Antwort muss ein Objekt sein")
@@ -107,8 +108,8 @@ def parse_reply(reply):
             steering = float(drive["angle"])
         values = {
             "speed": speed,
-            "left": first(reply, "left", first(controller, "left", speed)),
-            "right": first(reply, "right", first(controller, "right", speed)),
+            "left": first(reply, "left", first(controller, "left", None)),
+            "right": first(reply, "right", first(controller, "right", None)),
             "steering": first(reply, "steering", steering),
             "pan": first(reply, "pan", first(
                 controller, "pan", _stick_angle(right_stick, "x", "left", "right", -90, 90))),
@@ -118,7 +119,7 @@ def parse_reply(reply):
         }
     except (TypeError, AttributeError, OverflowError) as error:
         raise ValueError(f"Ungültige Steuerung: {error}") from None
-    return {key: actuator_value(key, value) for key, value in values.items()}
+    return {key: None if value is None else actuator_value(key, value) for key, value in values.items()}
 
 
 def check_calibration(changes):

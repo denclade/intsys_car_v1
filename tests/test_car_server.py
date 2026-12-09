@@ -12,6 +12,7 @@ from test_library import FakeBus
 
 from intsys_car_v1 import CAR_CONFIG_STANDARD, Car, CarServer
 from intsys_car_v1.comm_lib import SerializingContext
+from intsys_car_v1.differential import wheel_speeds
 from intsys_car_v1.protocol import check_calibration, parse_reply
 from intsys_car_v1.robot_hat import i2c
 
@@ -34,14 +35,14 @@ def free_port():
 # --- protocol -----------------------------------------------------------------
 
 def test_empty_reply_stops():
-    assert parse_reply({}) == STOP
+    assert parse_reply({}) == {**STOP, "left": None, "right": None}  # Räder folgen speed
     assert str(parse_reply({"controller": {"rt": 0, "lt": 0}})["speed"]) == "0.0"
 
 
 def test_controller_data_like_the_standard():
     values = parse_reply({"controller": {"rt": 50, "lt": 0, "left_stick": {"left": 100},
                                          "right_stick": {"up": 50, "right": 50}}})
-    assert values == {"speed": 50, "left": 50, "right": 50, "steering": -30, "pan": 45, "tilt": -32.5}
+    assert values == {"speed": 50, "left": None, "right": None, "steering": -30, "pan": 45, "tilt": -32.5}
     assert parse_reply({"controller": {"rt": 0, "lt": 40}})["speed"] == -40
 
 
@@ -200,10 +201,38 @@ def test_car_properties_drive_the_hardware(car):
     car.speed = 40
     car.steering = -50
     car.left = -20
-    assert car.speeds == {"left": [40.0, -20.0], "right": [40.0]}
+    inner, outer = wheel_speeds(40, -30)
+    assert car.speeds == {"left": [40.0, inner, -20.0], "right": [40.0, outer]}
     assert car.angles["steering"] == [-30.0]
-    assert (car.speed, car.left, car.right, car.steering) == (40.0, -20.0, 40.0, -30.0)
+    assert (car.speed, car.left, car.right, car.steering) == (40.0, -20.0, outer, -30.0)
     assert car.distance == 999.0 and car.line_center and not car.line_left
+
+
+def test_car_differential_follows_steering_and_can_be_switched_off(car):
+    car.steering = 30
+    car.speed = 40
+    assert (car.left, car.right) == wheel_speeds(40, 30)
+    assert car.right < 40 < car.left  # rechts ist innen
+    car.steering = -10  # neuer Einschlag gilt sofort
+    assert (car.left, car.right) == wheel_speeds(40, -10)
+    car.differential = False
+    assert (car.left, car.right) == (40.0, 40.0)
+    assert car.speeds["left"][-1] == car.speeds["right"][-1] == 40.0
+    car.differential = True
+    car.left, car.right = 10, 20  # eigene Werte: Lenkung ändert sie nicht
+    car.steering = 30
+    assert (car.left, car.right) == (10.0, 20.0)
+
+
+def test_car_differential_off_from_the_start():
+    factory = MockFactory()
+    plain = Car(config=CAR_CONFIG_STANDARD, factory=factory, differential=False)
+    try:
+        plain.steering, plain.speed = 30, 40
+        assert (plain.left, plain.right) == (40.0, 40.0)
+    finally:
+        plain.close()
+        factory.close()
 
 
 def test_car_without_server_just_loops(car):
@@ -231,7 +260,8 @@ def test_car_and_server_end_to_end(car):
     thread.start()
     for _ in range(2):
         assert car.next_frame()
-    assert (car.speed, car.left, car.steering) == (40.0, 40.0, 20.0)
+    assert (car.speed, car.steering) == (40.0, 20.0)
+    assert (car.left, car.right) == wheel_speeds(40, 20)  # Differenzial auch mit Server
     assert car.motor_left.min_speed_to_move == 30
     assert car.sensor_data()["calibration"]["motor_left"]["min_speed_to_move"] == 30
     assert car.next_frame()
@@ -442,6 +472,11 @@ def test_car_uses_the_newest_reply(car):
         server.recv_img()
         assert car.speed == 30.0
         assert not car._socket.poll(0)  # nichts mehr im Rückstau
+        server.send_json({"speed": 40, "steering": 30, "left": 10})
+        assert car.next_frame()
+        server.recv_img()
+        # Server steuert ein Rad selbst: kein Differenzial, das andere folgt speed
+        assert (car.speed, car.left, car.right) == (40.0, 10.0, 40.0)
     finally:
         server.close(linger=0)
         ctx.term()

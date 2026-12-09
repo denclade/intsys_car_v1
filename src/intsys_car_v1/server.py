@@ -75,8 +75,8 @@ class CarServer(ImageMixin):
     """Server für ein Fahrzeug (zmq.PAIR auf Port 5555)."""
 
     speed = _actuator("speed", "Geschwindigkeit beider Motoren, −100 … 100")
-    left = _actuator("left", "Motor links, −100 … 100 (sonst speed)")
-    right = _actuator("right", "Motor rechts, −100 … 100 (sonst speed)")
+    left = _actuator("left", "Motor links, −100 … 100 (sonst speed, auf dem Fahrzeug mit Differenzial)")
+    right = _actuator("right", "Motor rechts, −100 … 100 (sonst speed, auf dem Fahrzeug mit Differenzial)")
     steering = _actuator("steering", "Lenkung in Grad, −30 … 30, positiv = rechts")
     pan = _actuator("pan", "Kamera schwenken in Grad, −90 … 90")
     tilt = _actuator("tilt", "Kamera neigen in Grad, −65 (oben) … 40 (unten)")

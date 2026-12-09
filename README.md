@@ -31,7 +31,7 @@ den Klassen.
 
 | Eigenschaft | Bedeutung |
 |---|---|
-| `speed`, `left`, `right` | Motoren −100 … 100 (`speed` setzt beide) |
+| `speed`, `left`, `right` | Motoren −100 … 100 (`speed` setzt beide, mit Differenzial) |
 | `steering`, `pan`, `tilt` | Lenkung −30 … 30°, Kamera schwenken −90 … 90°, neigen −65 … 40° |
 | `distance` | Ultraschall in cm, 999 ohne Echo |
 | `line_left`, `line_center`, `line_right` | Linie erkannt (`*_value`: Rohwert) |
@@ -56,6 +56,20 @@ while car.next_frame():       # max. 30/s; mit Server: Bild + Sensordaten senden
 
 Ohne Antwort hält das Fahrzeug nach 2 s an. Programmende (auch Strg+C) stoppt die Motoren
 und stellt die Servos auf 0°.
+
+**Elektronisches Differenzial** (Standard: an): Bei Lenkeinschlag verteilt `speed` die
+Geschwindigkeit so auf die Hinterräder, wie es der Kurvenradius verlangt. Das kurveninnere Rad
+dreht langsamer, das äußere schneller, damit die Hinterachse das Fahrzeug nicht geradeaus
+schiebt. `speed` gilt für die Mitte der Hinterachse. Müsste das äußere Rad schneller als 100
+drehen, werden beide gleich stark verlangsamt, der Radius bleibt. Ein neuer `steering`-Wert
+gilt sofort. Selbst gesetzte `left`/`right` (auch vom Server) gelten unverändert.
+Abschalten mit `Car(differential=False)` oder `car.differential = False`.
+
+Die Geometrie gilt für alle Fahrzeuge und steht in `intsys_car_v1.differential.GEOMETRY`:
+Radstand 95 mm, Spurweite hinten 120 mm, wirksamer Radeinschlag 40° bei `steering` ±30
+(linear dazwischen). Den Radeinschlag genauer bestimmen: mit voller Lenkung langsam im Kreis
+fahren, den Durchmesser D der Spur des äußeren Hinterrads messen, dann
+δ = atan(L / (D/2 − b/2)). Es gibt keine Drehgeber; das Differenzial gibt die Werte nur vor.
 
 **Schüler-Server** (`pip install "intsys_car_v1[server]"` für pygame):
 
