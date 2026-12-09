@@ -14,7 +14,7 @@ from test_library import FakeBus
 from intsys_car_v1 import CAR_CONFIG_STANDARD, Car, CarServer
 from intsys_car_v1.comm_lib import SerializingContext
 from intsys_car_v1.differential import Geometry, wheel_speeds
-from intsys_car_v1.protocol import check_calibration, parse_reply
+from intsys_car_v1.protocol import check_calibration, parse_differential, parse_reply
 from intsys_car_v1.robot_hat import i2c
 
 IMAGE = np.zeros((48, 64, 3), np.uint8)
@@ -140,6 +140,33 @@ def test_setting_speed_drives_both_motors_again(server):
     assert (car.left, car.right) == (20.0, 20.0)
     with pytest.raises(ValueError):
         car.speed = "schnell"
+
+
+def test_server_sends_differential_only_when_set(server):
+    car, vehicle = server
+    assert car.differential is None
+
+    def body(car):
+        if car.frame_count == 1:
+            car.speed, car.differential = 30, False
+        if car.frame_count == 3:
+            car.differential = None  # wieder die Einstellung des Fahrzeugs
+
+    replies = run_frames(car, vehicle, [{}, {}, {}], body)
+    assert replies[0] == {"speed": 30.0, "differential": False}
+    assert replies[1] == {"speed": 30.0, "differential": False}  # bleibt, bis geändert
+    assert replies[2] == {}  # close() antwortet mit "anhalten"
+    with pytest.raises(ValueError):
+        car.differential = "aus"
+
+
+def test_parse_differential():
+    assert parse_differential({}) is None
+    assert parse_differential({"differential": True}) is True
+    assert parse_differential({"differential": False, "speed": 10}) is False
+    for invalid in ({"differential": 1}, {"differential": "true"}, []):
+        with pytest.raises(ValueError):
+            parse_differential(invalid)
 
 
 def test_server_calibration_is_sent_once(server):
@@ -512,6 +539,24 @@ def test_car_uses_the_newest_reply(car):
         server.recv_img()
         # Server steuert ein Rad selbst: kein Differenzial, das andere folgt speed
         assert (car.speed, car.left, car.right) == (40.0, 10.0, 40.0)
+        server.send_json({"speed": 40, "steering": 30, "differential": False})
+        assert car.next_frame()
+        server.recv_img()
+        assert not car.differential and (car.left, car.right) == (40.0, 40.0)  # Server schaltet ab
+        server.send_json({"speed": 40, "steering": 30})
+        assert car.next_frame()
+        server.recv_img()
+        # ohne differential gilt wieder die Einstellung des Fahrzeugs
+        assert car.differential and (car.left, car.right) == wheel_speeds(40, 30)
+        car.differential = False
+        server.send_json({"speed": 40, "steering": 30, "differential": True})
+        assert car.next_frame()
+        server.recv_img()
+        assert (car.left, car.right) == wheel_speeds(40, 30)  # Server hat Vorrang
+        server.send_json({"speed": 40, "steering": 30, "differential": "ja"})
+        assert car.next_frame()
+        server.recv_img()
+        assert (car.speed, car.left, car.right) == (0.0, 0.0, 0.0)  # ungültig: anhalten
     finally:
         server.close(linger=0)
         ctx.term()

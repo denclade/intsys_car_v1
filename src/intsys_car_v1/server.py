@@ -95,6 +95,7 @@ class CarServer(ImageMixin):
         self.frame_count = 0   # Anzahl empfangener Bilder
         self._values = {}      # gesetzte Steuerwerte; fehlende sendet der Server nicht
         self._calibration = {}
+        self._differential = None  # None: nicht senden, es gilt die Einstellung des Fahrzeugs
         self._reply_pending = False
         self._show_image = show_image
         self._show_info = show_info  # Sensor-/Aktorwerte neben dem Kamerabild
@@ -158,6 +159,22 @@ class CarServer(ImageMixin):
     def stop(self):
         """Anhalten, Lenkung und Kamera geradeaus (alle Steuerwerte 0)."""
         self._values = {key: 0.0 for key in ("speed", "steering", "pan", "tilt")}
+
+    @property
+    def differential(self):
+        """Elektronisches Differenzial auf dem Fahrzeug: True/False oder None (Standard).
+
+        None sendet nichts, dann gilt die Einstellung des Fahrzeugs (car.toml). True/False
+        geht mit jeder Antwort mit, bis es geändert wird; gilt nur für speed, nicht für
+        selbst gesetzte left/right.
+        """
+        return self._differential
+
+    @differential.setter
+    def differential(self, enabled):
+        if enabled is not None and not isinstance(enabled, bool):
+            raise ValueError(f"differential muss True, False oder None sein, nicht {enabled!r}")
+        self._differential = enabled
 
     def calibrate(self, section, key, value):
         """Live-Kalibrierung für die laufende Ausleihe, z. B. ("servo_steering", "compensate_angle", -8).
@@ -264,6 +281,8 @@ class CarServer(ImageMixin):
 
     def _send_reply(self):
         reply = dict(self._values)
+        if self._differential is not None:
+            reply["differential"] = self._differential
         if self._calibration:
             reply["calibration"] = self._calibration
             self._calibration = {}

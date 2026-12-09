@@ -41,6 +41,7 @@ from .protocol import (
     PORT,
     actuator_value,
     check_calibration,
+    parse_differential,
     parse_reply,
 )
 from .sensors import HC_SR04, AnalogGrayscale
@@ -176,6 +177,7 @@ class Car(ImageMixin):
         self._values = dict.fromkeys(ACTUATOR_LIMITS, 0.0)
         # None: wie in car.toml [differential] enabled
         self._differential = bool(enabled if differential is None else differential)
+        self._server_differential = None  # differential der letzten Server-Antwort, None = nicht gesendet
         self._wheels_follow_speed = False  # True: zuletzt speed gesetzt, nicht left/right
         self._calibration_session = uuid.uuid4().hex
         self._calibration_error = None
@@ -212,8 +214,11 @@ class Car(ImageMixin):
 
         An: Bei Lenkeinschlag dreht das kurveninnere Hinterrad langsamer, das äußere
         schneller (siehe intsys_car_v1.differential). left/right selbst gesetzt gelten
-        immer unverändert.
+        immer unverändert. Sendet ein Server differential (CarServer.differential), gilt
+        für seine Antwort dessen Wert; gelesen wird der Wert, der gerade gilt.
         """
+        if self._server_differential is not None:
+            return self._server_differential
         return self._differential
 
     @differential.setter
@@ -239,7 +244,7 @@ class Car(ImageMixin):
     def _drive(self):
         """Beide Motoren nach speed, mit Differenzial abhängig von steering."""
         speed = self._values["speed"]
-        if self._differential:
+        if self.differential:
             left, right = wheel_speeds(speed, self._values["steering"], self._geometry)
         else:
             left = right = speed
@@ -408,9 +413,11 @@ class Car(ImageMixin):
             self._apply_calibration(self.reply["calibration"])
         try:
             values = parse_reply(self.reply)
+            self._server_differential = parse_differential(self.reply)
         except ValueError as error:
             print(f"{error}, Fahrzeug hält an")
             values = parse_reply({})
+            self._server_differential = None
         for key in ("steering", "pan", "tilt"):
             self._set(key, values[key])
         if values["left"] is None and values["right"] is None:

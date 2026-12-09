@@ -64,7 +64,9 @@ schiebt. `speed` gilt für die Mitte der Hinterachse. Müsste das äußere Rad s
 drehen, werden beide gleich stark verlangsamt, der Radius bleibt. Ein neuer `steering`-Wert
 gilt sofort. Selbst gesetzte `left`/`right` (auch vom Server) gelten unverändert.
 Abschalten mit `Car(differential=False)` oder `car.differential = False`; ohne Parameter gilt
-`car.toml`.
+`car.toml`. Ein Server schaltet es mit `CarServer.differential = True/False` (im Protokoll
+`"differential": true/false`) für seine Antworten um, auch bei SPARK-E; ohne diesen Wert gilt
+wieder die Einstellung des Fahrzeugs.
 
 Einstellungen in `car.toml` (Standard: `intsys_car_v1.differential.GEOMETRY`), pro Fahrzeug
 überschreibbar:
@@ -100,6 +102,8 @@ while car.next_frame():       # wartet auf das nächste Bild; q oder Fenster sch
   Dashboard von intsys-car-v1-server. Gedrückte Tasten haben Vorrang vor dem Controller.
 - `key_pressed("space")`, `controller` (Rohdaten), `message` (Sensordaten des Fahrzeugs).
 - `calibrate("servo_steering", "compensate_angle", -8)`: Live-Kalibrierung, einmal gesendet.
+- `differential = True/False`: elektronisches Differenzial auf dem Fahrzeug an/aus, geht mit
+  jeder Antwort mit; `None` (Standard) sendet nichts, dann gilt `car.toml` des Fahrzeugs.
 - Neben dem Kamerabild zeigt eine Spalte die aktuellen Werte (nur Anzeige): Verbindung (fps,
   Bildalter, Rechenzeit bis zur Antwort), Ultraschall, Liniensensor (erkannt + Rohwert),
   Aktoren gesendet vs. vom Fahrzeug gemeldet (Abweichung gelb), Kalibrierung und

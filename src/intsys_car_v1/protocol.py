@@ -122,6 +122,20 @@ def parse_reply(reply):
     return {key: None if value is None else actuator_value(key, value) for key, value in values.items()}
 
 
+def parse_differential(reply):
+    """differential einer Server-Antwort: True/False oder None (nicht gesendet).
+
+    None heißt: Es gilt die Einstellung des Fahrzeugs (car.toml [differential] enabled).
+    Der Wert gilt wie alle Steuerwerte nur für diese Antwort. Kein bool: ValueError.
+    """
+    if not isinstance(reply, dict):
+        raise ValueError("Antwort muss ein Objekt sein")
+    value = reply.get("differential")
+    if value is not None and not isinstance(value, bool):
+        raise ValueError(f"differential muss true oder false sein, nicht {value!r}")
+    return value
+
+
 def check_calibration(changes):
     """Live-Kalibrierung prüfen: Liste (Abschnitt, Schlüssel, Wert) oder ValueError.
 
