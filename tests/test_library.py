@@ -9,10 +9,11 @@ from intsys_car_v1.robot_hat import i2c
 
 
 class FakeBus:
+    fail = False  # pro Bus oder für alle (Klasse) setzbar
+
     def __init__(self, bus=1):
         self.writes = []
         self.reads = iter(())
-        self.fail = False
 
     def _check(self):
         if self.fail:
@@ -156,6 +157,24 @@ def test_bus_errors_are_raised_not_swallowed():
     pwm._smbus.fail = True
     with pytest.raises(OSError):
         pwm.pulse_width_percent(0)
+
+
+def test_failed_construction_releases_the_claimed_pins(factory, monkeypatch):
+    # Robot-HAT-MCU antwortet nicht (Errno 110): Der Richtungs-Pin darf nicht belegt bleiben,
+    # sonst scheitert der nächste Versuch (bei SPARK-E die nächste Ausleihe).
+    import gpiozero
+    from intsys_car_v1 import HC_SR04, Motor
+    monkeypatch.setattr(FakeBus, "fail", True)
+    with pytest.raises(OSError):
+        Motor(13, 23, factory)
+    monkeypatch.setattr(FakeBus, "fail", False)
+    Motor(13, 23, factory).close()
+    gpiozero.InputDevice(22, pin_factory=factory).close()
+    blocker = gpiozero.OutputDevice(22, pin_factory=factory)
+    with pytest.raises(gpiozero.GPIOPinInUse):
+        HC_SR04(27, 22, factory=factory)
+    blocker.close()
+    HC_SR04(27, 22, factory=factory).close()  # Trigger 27 wieder frei
 
 
 def test_line_sensor_reads_one_locked_transaction_per_channel():

@@ -29,7 +29,11 @@ class HC_SR04:
             from gpiozero.pins.lgpio import LGPIOFactory
             factory = LGPIOFactory()
         self.trigger = gpiozero.OutputDevice(trigger_pin, pin_factory=factory)
-        self.echo = gpiozero.InputDevice(echo_pin, pin_factory=factory)
+        try:
+            self.echo = gpiozero.InputDevice(echo_pin, pin_factory=factory)
+        except BaseException:
+            self.trigger.close()  # sonst bliebe der Pin bis zum Prozessende belegt
+            raise
         self.speed_of_sound = speed_of_sound if speed_of_sound is not None else get_speed_of_sound(temperature_c)
 
     def get_time_of_emit(self, echo):

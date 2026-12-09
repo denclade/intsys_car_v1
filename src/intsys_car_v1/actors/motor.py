@@ -37,9 +37,15 @@ class Motor:
         self.dir = gpiozero.OutputDevice(dir_pin, pin_factory=factory)
         self.freq = freq
         self._is_reversed = is_reversed
-        self.pwm = PWM(pwm_pin)
-        self.pwm.freq(self.freq)
-        self.pwm.pulse_width_percent(0)
+        try:
+            self.pwm = PWM(pwm_pin)
+            self.pwm.freq(self.freq)
+            self.pwm.pulse_width_percent(0)
+        except BaseException:
+            # Sonst bliebe der Richtungs-Pin belegt (z. B. I2C-Fehler der Robot-HAT-MCU), und
+            # der nächste Versuch scheiterte am verwaisten Objekt einer geschlossenen Factory.
+            self.dir.close()
+            raise
 
         self._speed = 0
 
