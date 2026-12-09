@@ -1,0 +1,7 @@
+name = "intsys-car-v1"
+profiles = ["python"]
+address = "127.0.10.87"
+ports = []
+vcpu = 4
+mem = 4096
+workspaceProtocol = "virtiofs"
