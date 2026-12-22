@@ -201,11 +201,15 @@ mise lädt `.env` automatisch und blendet die Werte in seinen Ausgaben aus.
 
 ### Ablauf
 
-1. `version` in `pyproject.toml` erhöhen (eine Version lässt sich nur einmal hochladen).
-2. Bauen und prüfen:
+1. Version setzen, testen, committen und taggen (eine Version lässt sich nur einmal
+   hochladen):
    ```bash
-   mise run build          # dist/*.whl + dist/*.tar.gz, danach twine check
+   mise run release:prepare patch   # oder minor, major, X.Y.Z; --dry-run zeigt nur Version und Commits
    ```
+2. Den ausgegebenen Push ausführen. Der Tag `v<version>` startet
+   [`.forgejo/workflows/release.yml`](.forgejo/workflows/release.yml) (Runner-Label
+   `docker`): Tests, Build und Forgejo-Release mit Wheel, Quellpaket und `SHA256SUMS`.
+   Auf PyPI lädt der Workflow nichts hoch.
 3. Erst auf TestPyPI, dann ausprobieren:
    ```bash
    mise run publish:test

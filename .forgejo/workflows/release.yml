@@ -1,0 +1,36 @@
+# Tag v<version> -> checks -> wheel and source package at the Forgejo release. PyPI
+# stays a step by hand (mise run publish).
+# Started by hand (Actions -> release -> Run workflow) it is a trial of the
+# branch: everything but the release itself.
+#
+# Label `docker` of the shared runner: a fresh node:24-trixie without a Docker
+# daemon (d0b-infra, services/forgejo/docs/runner.md). Needs no secrets.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  release:
+    runs-on: docker
+    timeout-minutes: 20
+    steps:
+      - uses: https://code.forgejo.org/actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: https://github.com/jdx/mise-action@v5
+      - name: Compare the tag with the version
+        if: github.ref_type == 'tag'
+        run: ./scripts/release.sh verify "$GITHUB_REF_NAME"
+      - name: Check and build
+        run: ./scripts/release.sh check
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        env:
+          FORGEJO_TOKEN: ${{ github.token }}
+          FORGEJO_API: ${{ github.api_url }}
+          FORGEJO_REPOSITORY: ${{ github.repository }}
+        run: ./scripts/release.sh publish "$GITHUB_REF_NAME" dist/*

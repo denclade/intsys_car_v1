@@ -76,3 +76,13 @@ fi
 UV_PUBLISH_TOKEN="$PYPI_TOKEN" uv publish \
     --check-url https://pypi.org/simple/
 '''
+
+# --- Release -------------------------------------------------------------
+
+[tasks."release:prepare"]
+description = "Sets the version, runs the checks, commits and tags v<version>; pushes nothing. The pushed tag starts .forgejo/workflows/release.yml"
+usage = '''
+arg "<version>" help="patch, minor, major or X.Y.Z"
+flag "--dry-run" help="Only show the version and the commits since the last tag"
+'''
+run = './scripts/release.sh prepare "$usage_version" ${usage_dry_run:+--dry-run}'
