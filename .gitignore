@@ -283,3 +283,5 @@ flycheck_*.el
 .env
 .env.*
 !.env.template
+
+sandbox.local.toml
