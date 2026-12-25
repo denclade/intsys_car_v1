@@ -14,22 +14,6 @@ BUS_LOCK = threading.RLock()
 # Address found per (bus, candidate list), so the bus is probed only once per process.
 _detected_addresses = {}
 
-def run_command(cmd):
-    """
-    Run command and return status and output
-
-    :param cmd: command to run
-    :type cmd: str
-    :return: status, output
-    :rtype: tuple
-    """
-    import subprocess
-    p = subprocess.Popen(
-        cmd, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    result = p.stdout.read().decode('utf-8')
-    status = p.poll()
-    return status, result
-
 def _retry_wrapper(func):
     """Retries transient bus errors; raises the last one instead of failing silently.
 
@@ -137,17 +121,21 @@ class I2C(_Basic_class):
         """First candidate address that answers; the first one if none does."""
         key = (self._bus, tuple(candidates))
         if key not in _detected_addresses:
-            found = candidates[0]
             for address in candidates:
-                try:
-                    with BUS_LOCK:
-                        self._smbus.read_byte(address)
-                    found = address
+                if self._answers(address):
+                    _detected_addresses[key] = address
                     break
-                except OSError:
-                    continue
-            _detected_addresses[key] = found
+            else:
+                return candidates[0]  # not cached: the bus may recover
         return _detected_addresses[key]
+
+    def _answers(self, address):
+        try:
+            with BUS_LOCK:
+                self._smbus.read_byte(address)
+        except OSError:
+            return False
+        return True
 
     def is_ready(self):
         """Check if the I2C device is ready
@@ -155,11 +143,7 @@ class I2C(_Basic_class):
         :return: True if the I2C device is ready, False otherwise
         :rtype: bool
         """
-        addresses = self.scan()
-        if self.address in addresses:
-            return True
-        else:
-            return False
+        return self._answers(self.address)
 
     def scan(self):
         """Scan the I2C bus for devices
@@ -167,25 +151,9 @@ class I2C(_Basic_class):
         :return: List of I2C addresses of devices found
         :rtype: list
         """
-        cmd = f"i2cdetect -y {self._bus}"
-        # Run the i2cdetect command
-        _, output = run_command(cmd)
-
-        # Parse the output
-        outputs = output.split('\n')[1:]
-        addresses = []
-        addresses_str = []
-        for tmp_addresses in outputs:
-            if tmp_addresses == "":
-                continue
-            tmp_addresses = tmp_addresses.split(':')[1]
-            # Split the addresses into a list
-            tmp_addresses = tmp_addresses.strip().split(' ')
-            for address in tmp_addresses:
-                if address != '--':
-                    addresses.append(int(address, 16))
-                    addresses_str.append(f'0x{address}')
-        self._debug(f"Conneceted i2c device: {addresses_str}")
+        # 0x03..0x77 like i2cdetect; addresses outside are reserved.
+        addresses = [address for address in range(0x03, 0x78) if self._answers(address)]
+        self._debug(f"Connected i2c devices: {[f'0x{address:02x}' for address in addresses]}")
         return addresses
 
     def write(self, data):
@@ -292,7 +260,7 @@ class I2C(_Basic_class):
         :return: True if the I2C device is avaliable, False otherwise
         :rtype: bool
         """
-        return self.address in self.scan()
+        return self.is_ready()
 
     def close(self):
         if getattr(self, "_smbus", None) is not None:
