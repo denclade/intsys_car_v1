@@ -64,7 +64,7 @@ def test_calibration_all_or_nothing():
     assert check_calibration({"servo_steering": {"compensate_angle": -8}}) == [
         ("servo_steering", "compensate_angle", -8.0)]
     for bad in ({"servo_steering": {"compensate_angle": 46}}, {"motor_left": {"pwm_pin": 1}},
-                {"servo_pan": {"compensate_angle": True}}, {"servo_pan": 3}, []):
+                {"servo_pan": {"compensate_angle": True}}, {"servo_pan": 3}, {"unbekannt": {}}, []):
         with pytest.raises(ValueError):
             check_calibration(bad)
 

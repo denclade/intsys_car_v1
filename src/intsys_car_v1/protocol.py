@@ -144,8 +144,9 @@ def check_calibration(changes):
     if not isinstance(changes, dict):
         raise ValueError("calibration muss ein Objekt sein")
     checked = []
+    sections = {section for section, _ in LIVE_CALIBRATION_LIMITS}
     for section, keys in changes.items():
-        if not isinstance(keys, dict):
+        if section not in sections or not isinstance(keys, dict):
             raise ValueError(f"Ungültige Kalibrierung: {section}")
         for key, value in keys.items():
             limits = LIVE_CALIBRATION_LIMITS.get((section, key))
