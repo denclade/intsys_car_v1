@@ -169,7 +169,7 @@ aus `.venv`. Voraussetzung: mise ist in der Shell aktiviert (`mise activate`).
 ## Tests
 
 ```bash
-mise run test
+mise run check       # Lint und Tests; einzeln: mise run lint, mise run test
 # ohne mise:
 pip install -e '.[test]' && python -m pytest
 ```

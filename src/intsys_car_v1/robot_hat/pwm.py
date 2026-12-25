@@ -80,7 +80,7 @@ class PWM(I2C):
         :return: frequency
         :rtype: float
         """
-        if freq == None:
+        if freq is None:
             return self._freq
 
         self._freq = int(freq)
@@ -115,7 +115,7 @@ class PWM(I2C):
         :return: prescaler
         :rtype: int
         """
-        if prescaler == None:
+        if prescaler is None:
             return self._prescaler
 
         self._prescaler = round(prescaler)
@@ -137,7 +137,7 @@ class PWM(I2C):
         :rtype: int
         """
         global timer
-        if arr == None:
+        if arr is None:
             return timer[self.timer_index]["arr"]
 
         timer[self.timer_index]["arr"] = round(arr)
@@ -160,7 +160,7 @@ class PWM(I2C):
         :return: pulse width
         :rtype: float
         """
-        if pulse_width == None:
+        if pulse_width is None:
             return self._pulse_width
 
         self._pulse_width = int(pulse_width)
@@ -177,7 +177,7 @@ class PWM(I2C):
         :rtype: float
         """
         global timer
-        if pulse_width_percent == None:
+        if pulse_width_percent is None:
             return self._pulse_width_percent
 
         self._pulse_width_percent = pulse_width_percent

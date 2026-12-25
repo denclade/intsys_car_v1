@@ -7,6 +7,7 @@
 
 [tools]
 uv = "latest"
+ruff = "latest"
 
 [env]
 # .env ist git-ignoriert; redact = Werte erscheinen nicht in mise-Ausgaben.
@@ -26,6 +27,14 @@ run = "uv pip install -e '.[test]'"
 description = "Runs the tests in .venv (no Raspberry Pi needed)"
 depends = ["dev"]
 run = "pytest"
+
+[tasks.lint]
+description = "Checks the code with ruff"
+run = "ruff check"
+
+[tasks.check]
+description = "All checks: lint and tests"
+depends = ["lint", "test"]
 
 # --- Build ---------------------------------------------------------------
 
