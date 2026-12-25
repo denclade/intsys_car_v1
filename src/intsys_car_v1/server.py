@@ -20,6 +20,7 @@ import atexit
 import time
 from collections import deque
 
+import cv2
 import numpy as np
 import zmq
 
@@ -140,8 +141,10 @@ class CarServer(ImageMixin):
                     self.close()
                     return False
                 if self._socket.poll(_POLL_MS):
-                    message, image = self._socket.recv_img()
-                    break
+                    frame = self._receive_newest()
+                    if frame is not None:
+                        message, image = frame
+                        break
         except KeyboardInterrupt:
             self.close()
             return False
@@ -279,15 +282,35 @@ class CarServer(ImageMixin):
 
     # --- intern -------------------------------------------------------------
 
+    def _receive_newest(self):
+        """Neuestes wartendes Bild als (Sensordaten, Bild); None, wenn keines lesbar ist.
+
+        Nach einer Pause des Servers warten ältere Bilder. Würden sie einzeln
+        beantwortet, führe das Fahrzeug dauerhaft nach veralteten Bildern.
+        """
+        newest = None
+        while True:
+            try:
+                newest = self._socket.recv_array()
+            except (ValueError, KeyError, TypeError) as error:
+                print(f"Unlesbare Nachricht verworfen: {error}")
+            if not self._socket.poll(0):
+                break
+        if newest is None:
+            return None
+        message, data = newest
+        image = cv2.imdecode(data, cv2.IMREAD_UNCHANGED) if data.size else None
+        return None if image is None else (message, image)
+
     def _send_reply(self):
         reply = dict(self._values)
         if self._differential is not None:
             reply["differential"] = self._differential
         if self._calibration:
             reply["calibration"] = self._calibration
-            self._calibration = {}
         try:
             self._socket.send_json(reply)
+            self._calibration = {}  # erst nach dem Senden, sonst ginge sie verloren
         except zmq.Again:
             print("Fahrzeug nimmt keine Antwort an")
         self._reply_pending = False

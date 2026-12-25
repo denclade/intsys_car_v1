@@ -21,9 +21,12 @@ erreichbar. Car belegt die GPIO-Pins: nicht zusätzlich eigene Motor/HC_SR04-Obj
 für dieselben Pins anlegen.
 """
 import atexit
+import signal
+import sys
 import time
 import threading
 import uuid
+from contextlib import suppress
 from pathlib import Path
 
 import zmq
@@ -135,6 +138,19 @@ def _timing(image_time, ultrasonic_time):
     return {"sent": time.time(), "image_age": age(image_time), "ultrasonic_age": age(ultrasonic_time)}
 
 
+def _exit_on_signals():
+    """SIGTERM (kill, systemd) und SIGHUP (SSH weg) beenden Python sonst ohne atexit.
+
+    Die Motor-PWM erzeugt der Robot HAT selbst, die Motoren liefen also weiter. Eigene
+    Handler des Programms und ein ignoriertes SIGHUP (nohup) bleiben unverändert.
+    """
+    if threading.current_thread() is not threading.main_thread():
+        return  # signal.signal() geht nur im Hauptthread
+    for signum in (signal.SIGTERM, getattr(signal, "SIGHUP", None)):
+        if signum is not None and signal.getsignal(signum) is signal.SIG_DFL:
+            signal.signal(signum, lambda number, _frame: sys.exit(128 + number))
+
+
 class Car(ImageMixin):
     """PiCar-X mit Robot HAT nach dem intsys-car-v1-Standard."""
 
@@ -196,6 +212,7 @@ class Car(ImageMixin):
         self._frame_deadline = None
         self._closed = False
         atexit.register(self.close)
+        _exit_on_signals()
         self.stop()
         self._ultrasonic_thread = threading.Thread(target=self._sample_distance, name="ultrasonic", daemon=True)
         self._ultrasonic_thread.start()
@@ -204,9 +221,18 @@ class Car(ImageMixin):
     # --- Steuerung ----------------------------------------------------------
 
     def stop(self):
-        """Motoren aus, Lenkung und Kamera geradeaus."""
-        for key in ACTUATOR_LIMITS:
-            self._set(key, 0)
+        """Motoren aus, Lenkung und Kamera geradeaus.
+
+        Motoren zuerst; ein Fehler an einem Gerät lässt die übrigen nicht aus.
+        """
+        failure = None
+        for key in ("speed", *_SERVOS):
+            try:
+                self._set(key, 0)
+            except Exception as error:
+                failure = failure or error
+        if failure is not None:
+            raise failure
 
     @property
     def differential(self):
@@ -235,7 +261,7 @@ class Car(ImageMixin):
             self._drive()
         elif key in ("left", "right"):
             self._wheels_follow_speed = False
-            getattr(self, f"motor_{key}").setSpeed(value)
+            self._write_motors((getattr(self, f"motor_{key}"), value))
         else:
             getattr(self, _SERVOS[key]).setAngle(value)
             if key == "steering" and self._wheels_follow_speed:
@@ -249,8 +275,18 @@ class Car(ImageMixin):
         else:
             left = right = speed
         self._values["left"], self._values["right"] = left, right
-        self.motor_left.setSpeed(left)
-        self.motor_right.setSpeed(right)
+        self._write_motors((self.motor_left, left), (self.motor_right, right))
+
+    def _write_motors(self, *speeds):
+        try:
+            for motor, value in speeds:
+                motor.setSpeed(value)
+        except Exception:
+            # Nicht mit nur einem Motor oder altem Tempo weiterfahren.
+            for motor in (self.motor_left, self.motor_right):
+                with suppress(Exception):
+                    motor.setSpeed(0)
+            raise
 
     # --- Sensoren -----------------------------------------------------------
 
@@ -336,7 +372,11 @@ class Car(ImageMixin):
     # --- Server -------------------------------------------------------------
 
     def connect(self, server_ip, port=PORT):
-        """Mit dem Schüler-Server verbinden; next_frame() tauscht dann Bild und Antwort aus."""
+        """Mit dem Schüler-Server verbinden; next_frame() tauscht dann Bild und Antwort aus.
+
+        Ein erneuter Aufruf ersetzt die bisherige Verbindung.
+        """
+        self._disconnect()
         self._context = SerializingContext()
         self._socket = self._context.socket(zmq.PAIR)
         self._socket.setsockopt(zmq.RCVTIMEO, REPLY_TIMEOUT_MS)
@@ -345,6 +385,12 @@ class Car(ImageMixin):
         self._socket.enable_heartbeat(HEARTBEAT_IVL_MS, HEARTBEAT_TIMEOUT_MS)
         self._socket.connect(f"tcp://{server_ip}:{port}")
         print(f"Verbinde mit Server {server_ip}:{port}")
+
+    def _disconnect(self):
+        if self._socket is not None:
+            self._socket.close(linger=0)
+            self._context.term()
+        self._socket = self._context = None
 
     def next_frame(self):
         """Ein Durchlauf der Fahrschleife (höchstens 30 pro Sekunde).
@@ -406,6 +452,9 @@ class Car(ImageMixin):
                 print("Keine Antwort vom Server, Fahrzeug hält an")
             self._server_lost = True
             reply = {}
+        except ValueError as error:  # kein JSON
+            print(f"Ungültige Antwort ({error}), Fahrzeug hält an")
+            reply = {}
         else:
             self._server_lost = False
         self.reply = reply if isinstance(reply, dict) else {}
@@ -418,14 +467,16 @@ class Car(ImageMixin):
             print(f"{error}, Fahrzeug hält an")
             values = parse_reply({})
             self._server_differential = None
-        for key in ("steering", "pan", "tilt"):
-            self._set(key, values[key])
-        if values["left"] is None and values["right"] is None:
-            self._set("speed", values["speed"])
-        else:  # Server steuert die Räder selbst: kein Differenzial
-            for key in ("left", "right"):
-                self._set(key, values["speed"] if values[key] is None else values[key])
-            self._values["speed"] = values["speed"]
+        try:
+            for key in _SERVOS:
+                self._set(key, values[key])
+        finally:  # Ein Servofehler darf das Anhalten nicht verhindern.
+            if values["left"] is None and values["right"] is None:
+                self._set("speed", values["speed"])
+            else:  # Server steuert die Räder selbst: kein Differenzial
+                for key in ("left", "right"):
+                    self._set(key, values["speed"] if values[key] is None else values[key])
+                self._values["speed"] = values["speed"]
 
     # --- Live-Kalibrierung --------------------------------------------------
 
@@ -473,25 +524,25 @@ class Car(ImageMixin):
         """Anhalten, Servos auf 0° und alles freigeben (läuft auch bei Programmende)."""
         if self._closed:
             return
-        self._closed = True
         try:
             self.stop()
         except Exception as error:
             print(f"Fehler beim Anhalten: {error}")
+        # Erst jetzt: Nach Strg+C mitten im Anhalten versucht es close() bei Programmende erneut.
+        self._closed = True
         self._ultrasonic_stop.set()
         if self._ultrasonic_thread is not None:
             self._ultrasonic_thread.join()
-        for action in (self.motor_left.close, self.motor_right.close,
-                       self.ultrasonic.close, self.line_sensor.close):
+        actions = [self.motor_left.close, self.motor_right.close,
+                   self.ultrasonic.close, self.line_sensor.close]
+        if self._camera is not None:
+            actions += [self._camera.stop, self._camera.close]
+        for action in (*actions, self._disconnect):
             try:
                 action()
             except Exception as error:  # beim Aufräumen weitermachen
                 print(f"Fehler beim Beenden: {error}")
-        if self._camera is not None:
-            self._camera.stop()
-        if self._socket is not None:
-            self._socket.close(linger=0)
-            self._context.term()
+        atexit.unregister(self.close)  # sonst bliebe das Objekt bis Programmende im Speicher
 
     def __enter__(self):
         return self

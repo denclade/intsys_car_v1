@@ -54,8 +54,9 @@ while car.next_frame():       # max. 30/s; mit Server: Bild + Sensordaten senden
         car.speed = 0         # eigene Regeln nach der Server-Antwort
 ```
 
-Ohne Antwort hält das Fahrzeug nach 2 s an. Programmende (auch Strg+C) stoppt die Motoren
-und stellt die Servos auf 0°.
+Ohne Antwort hält das Fahrzeug nach 2 s an. Programmende stoppt die Motoren
+und stellt die Servos auf 0°, auch bei Strg+C, `kill` (SIGTERM) und getrennter SSH-Verbindung
+(SIGHUP). Nur `kill -9` und ein Absturz des Interpreters lassen sich nicht abfangen.
 
 **Elektronisches Differenzial** (Standard: an): Bei Lenkeinschlag verteilt `speed` die
 Geschwindigkeit so auf die Hinterräder, wie es der Kurvenradius verlangt. Das kurveninnere Rad
